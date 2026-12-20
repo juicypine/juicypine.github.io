@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Usage Monitor - {{ '회원가입' if mode == 'register' else '로그인' }}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head>
+<body><main class="auth card">
+<h1>AI Usage Monitor</h1><p class="muted">생성형 AI 비용·사용량 관리 데모</p>
+<h2>{{ '회원가입' if mode == 'register' else '로그인' }}</h2>
+{% for category, msg in get_flashed_messages(with_categories=true) %}<div class="alert {{ category }}">{{ msg }}</div>{% endfor %}
+<form method="post"><input type="hidden" name="csrf_token" value="{{ session['csrf_token'] }}">
+<label>이메일 <input type="email" name="email" required autocomplete="username"></label>
+<label>비밀번호 <input type="password" name="password" required minlength="8" autocomplete="{{ 'new-password' if mode == 'register' else 'current-password' }}"></label>
+<button type="submit">{{ '가입하기' if mode == 'register' else '로그인' }}</button>
+</form><p class="muted">{% if mode == 'register' %}<a href="{{ url_for('login') }}">로그인으로 이동</a>{% else %}<a href="{{ url_for('register') }}">처음 사용하시나요? 회원가입</a>{% endif %}</p>
+</main></body></html>

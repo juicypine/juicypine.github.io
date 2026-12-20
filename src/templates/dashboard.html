@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Usage Monitor - 대시보드</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head>
+<body><main class="wrapper">
+<header class="topbar"><div><h1>AI Usage Monitor</h1><p class="muted">{{ session['email'] }} · 기준 월: {{ budget.budget_month }}</p></div>
+<form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf_token" value="{{ session['csrf_token'] }}"><button class="outline">로그아웃</button></form></header>
+<nav class="main-nav" aria-label="사이트 메뉴"><a class="active" href="{{ url_for('dashboard') }}">대시보드</a><a href="{{ url_for('history') }}">사용 기록 검색</a><a href="{{ url_for('statistics') }}">통계 그래프</a><a href="{{ url_for('hub_chat') }}">실제 AI 채팅</a>{% if session.get('user_role') == 'ADMIN' %}<a href="{{ url_for('admin') }}">관리자</a>{% endif %}</nav>
+{% for category, msg in get_flashed_messages(with_categories=true) %}<div class="alert {{ category }}">{{ msg }}</div>{% endfor %}
+<section class="stats">
+<div class="card"><span class="muted">월 누적 비용</span><strong>${{ '%.6f'|format(budget.spent_amount) }}</strong><small>한도 ${{ budget.budget_limit }}</small></div>
+<div class="card"><span class="muted">월 호출 횟수</span><strong>{{ budget.calls_used }} / {{ budget.call_limit }}</strong><small>예약 중 {{ budget.hub_reserved_calls }}회 · 사용 가능 {{ budget.call_limit - budget.calls_used - budget.hub_reserved_calls }}회</small></div>
+<div class="card"><span class="muted">잔여 예산</span><strong>${{ '%.6f'|format(budget.budget_limit - budget.spent_amount - budget.hub_reserved_cost) }}</strong><small>예약 중 ${{ '%.6f'|format(budget.hub_reserved_cost) }} · 추정 단가 기준</small></div>
+</section>
+<div class="columns">
+<section class="card"><h2>모의 AI 사용량 등록</h2><p class="muted">실제 AI API를 호출하지 않습니다.</p>
+<form method="post" action="{{ url_for('record') }}"><input type="hidden" name="csrf_token" value="{{ session['csrf_token'] }}">
+<label>AI 모델<select name="model_id" required>{% for m in models %}<option value="{{ m.model_id }}">{{ m.service_name }} · {{ m.model_name }} (입력 ${{ m.input_per_1m }} / 출력 ${{ m.output_per_1m }} / 100만 토큰)</option>{% endfor %}</select></label>
+<label>입력 토큰 수<input type="number" name="input_tokens" min="0" max="10000000" value="1000" required></label>
+<label>출력 토큰 수<input type="number" name="output_tokens" min="0" max="10000000" value="500" required></label>
+<button type="submit">사용 기록 저장</button></form></section>
+<section class="card"><h2>월별 한도 변경</h2>
+<form method="post" action="{{ url_for('update_budget') }}"><input type="hidden" name="csrf_token" value="{{ session['csrf_token'] }}">
+<label>월 예산 (USD)<input type="number" name="budget_limit" min="0" max="1000000" step="0.000001" value="{{ budget.budget_limit }}" required></label>
+<label>월 호출 한도 (회)<input type="number" name="call_limit" min="0" max="1000000" value="{{ budget.call_limit }}" required></label>
+<button type="submit" class="secondary">한도 변경</button></form>
+<p class="muted">이미 확정한 금액·횟수와 처리 중인 Hub 예약분보다 낮게 줄일 수 없습니다.</p></section>
+</div>
+<section class="card"><h2>AI 서비스별 누적 통계 (JOIN + GROUP BY)</h2>
+<div class="table-wrap"><table><thead><tr><th>서비스</th><th>호출</th><th>토큰 합계</th><th>비용 합계</th></tr></thead><tbody>
+{% for row in summary %}<tr><td>{{ row.service_name }}</td><td>{{ row.use_count }}</td><td>{{ row.total_tokens }}</td><td>${{ '%.6f'|format(row.total_cost) }}</td></tr>{% else %}<tr><td colspan="4">아직 사용 기록이 없습니다.</td></tr>{% endfor %}</tbody></table></div></section>
+<section class="card"><h2>최근 사용 기록 (최대 10건)</h2><div class="table-wrap"><table>
+<thead><tr><th>시각</th><th>서비스 / 모델</th><th>입력 토큰</th><th>출력 토큰</th><th>비용</th></tr></thead><tbody>
+{% for row in recent %}<tr><td>{{ row.used_at.strftime('%Y-%m-%d %H:%M') }}</td><td>{{ row.service_name }} / {{ row.model_name }}</td><td>{{ row.input_tokens }}</td><td>{{ row.output_tokens }}</td><td>${{ '%.6f'|format(row.cost_usd) }}</td></tr>{% else %}<tr><td colspan="5">아직 사용 기록이 없습니다.</td></tr>{% endfor %}
+</tbody></table></div></section>
+<footer class="muted">수업용 프로토타입 · 실제 서비스 요금·청구·API 사용량과 무관합니다.</footer>
+</main></body></html>

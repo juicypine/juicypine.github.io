@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>사용 통계 - AI Usage Monitor</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js" defer></script>
+</head>
+<body><main class="wrapper">
+<header class="topbar"><div><h1>AI 사용량 및 비용 통계</h1><p class="muted">{{ session['email'] }}의 이용 기록을 기반으로 계산합니다.</p></div>
+<a class="back-link" href="{{ url_for('dashboard') }}">대시보드로 이동</a></header>
+<nav class="main-nav" aria-label="사이트 메뉴"><a href="{{ url_for('dashboard') }}">대시보드</a><a href="{{ url_for('history') }}">사용 기록 검색</a><a class="active" href="{{ url_for('statistics') }}">통계 그래프</a><a href="{{ url_for('hub_chat') }}">실제 AI 채팅</a>{% if session.get('user_role') == 'ADMIN' %}<a href="{{ url_for('admin') }}">관리자</a>{% endif %}</nav>
+<section class="columns chart-grid">
+<div class="card"><h2>최근 6개월 비용 변화</h2><div class="chart-box"><canvas id="monthlyCostChart" role="img" aria-label="최근 6개월 AI 사용 비용 막대그래프"></canvas></div></div>
+<div class="card"><h2>AI 서비스별 누적 비용</h2><div class="chart-box"><canvas id="serviceCostChart" role="img" aria-label="AI 서비스별 누적 비용 도넛 그래프"></canvas></div></div>
+</section>
+<p id="chart-message" class="muted" aria-live="polite"></p>
+<section class="card"><h2>최근 6개월 비용 및 토큰 사용량 (GROUP BY)</h2>
+<div class="table-wrap"><table><thead><tr><th>월</th><th>사용 횟수</th><th>총 토큰</th><th>비용 (USD)</th></tr></thead><tbody>
+{% for row in monthly %}<tr><td>{{ row.month.strftime('%Y-%m') }}</td><td>{{ row.use_count }}</td><td>{{ row.total_tokens }}</td><td>${{ '%.6f'|format(row.total_cost) }}</td></tr>{% endfor %}
+</tbody></table></div></section>
+<section class="card"><h2>AI 서비스별 누적 통계 (JOIN + GROUP BY)</h2>
+<div class="table-wrap"><table><thead><tr><th>서비스</th><th>사용 횟수</th><th>입력 토큰</th><th>출력 토큰</th><th>누적 비용</th></tr></thead><tbody>
+{% for row in services %}<tr><td>{{ row.service_name }}</td><td>{{ row.use_count }}</td><td>{{ row.input_tokens }}</td><td>{{ row.output_tokens }}</td><td>${{ '%.6f'|format(row.total_cost) }}</td></tr>
+{% else %}<tr><td colspan="5">아직 사용 기록이 없습니다.</td></tr>{% endfor %}
+</tbody></table></div></section>
+<section class="card"><h2>AI 모델별 누적 통계</h2>
+<div class="table-wrap"><table><thead><tr><th>서비스</th><th>모델</th><th>사용 횟수</th><th>총 토큰</th><th>누적 비용</th></tr></thead><tbody>
+{% for row in models %}<tr><td>{{ row.service_name }}</td><td>{{ row.model_name }}</td><td>{{ row.use_count }}</td><td>{{ row.total_tokens }}</td><td>${{ '%.6f'|format(row.total_cost) }}</td></tr>
+{% else %}<tr><td colspan="5">아직 사용 기록이 없습니다.</td></tr>{% endfor %}
+</tbody></table></div></section>
+<footer class="muted">실제 AI API 청구 금액이 아닌 가상 단가를 이용한 학습용 통계입니다.</footer>
+</main>
+<script>
+const monthlyLabels = {{ monthly_labels|tojson }};
+const monthlyCosts = {{ monthly_costs|tojson }};
+const serviceLabels = {{ service_labels|tojson }};
+const serviceCosts = {{ service_costs|tojson }};
+window.addEventListener('load', () => {
+  if (typeof Chart === 'undefined') {
+    document.getElementById('chart-message').textContent = '차트 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인하세요. 아래 통계 표는 정상적으로 조회할 수 있습니다.';
+    return;
+  }
+  new Chart(document.getElementById('monthlyCostChart'), {
+    type: 'bar', data: {labels: monthlyLabels, datasets: [{label: '비용 (USD)', data: monthlyCosts, backgroundColor: '#2563eb'}]},
+    options: {responsive: true, maintainAspectRatio: false, scales: {y: {beginAtZero: true}}}
+  });
+  new Chart(document.getElementById('serviceCostChart'), {
+    type: 'doughnut', data: {labels: serviceLabels, datasets: [{label: '비용 (USD)', data: serviceCosts,
+      backgroundColor: ['#2563eb','#0d9488','#f59e0b','#9333ea','#ef4444','#64748b']}]},
+    options: {responsive: true, maintainAspectRatio: false, plugins: {legend: {position: 'bottom'}}}
+  });
+});
+</script>
+</body></html>

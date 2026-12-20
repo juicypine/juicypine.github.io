@@ -1,0 +1,36 @@
+:root {font-family:system-ui,-apple-system,"Malgun Gothic",sans-serif;color:#17263a;background:#f4f7fb}
+* {box-sizing:border-box} body {margin:0} .wrapper{max-width:1050px;margin:28px auto;padding:0 18px} .auth{max-width:430px;margin:12vh auto;padding:28px}
+h1{margin:0 0 5px;font-size:1.65rem}h2{font-size:1.12rem;margin-top:0} .muted{color:#68778a} small{color:#68778a}
+.card{background:white;border:1px solid #e0e6f0;border-radius:14px;box-shadow:0 3px 16px #0b27400b;padding:22px;margin-bottom:16px}
+.topbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px} .topbar p{margin:4px 0}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.stats .card{display:flex;flex-direction:column;gap:9px}.stats strong{font-size:1.7rem}
+.columns{display:grid;grid-template-columns:1.15fr 1fr;gap:16px}label{display:block;font-size:.93rem;font-weight:600;margin:13px 0}
+input,select{display:block;width:100%;border:1px solid #cbd6e4;border-radius:8px;padding:11px;font-size:1rem;margin-top:6px;background:#fff;min-width:0}
+button{background:#1b5fbc;color:#fff;border:1px solid #1b5fbc;padding:11px 16px;border-radius:8px;cursor:pointer;font-weight:600}
+button.secondary{background:#214f75;border-color:#214f75}button.outline{background:white;color:#1b5fbc}
+a{color:#1b5fbc}.alert{padding:12px 16px;border-radius:8px;margin-bottom:15px}.alert.error{background:#ffece8;color:#923c2c}.alert.success{background:#e4f6ee;color:#226b4d}
+.table-wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.9rem}td,th{padding:12px;border-bottom:1px solid #ebeff5;text-align:left}th{background:#f8fafd}footer{margin:20px 0;font-size:.85rem}
+@media (max-width:760px){.columns,.stats{grid-template-columns:1fr}.auth{margin:24px 15px}.topbar{align-items:flex-start;gap:12px}}
+/* 2단계: 검색·통계 화면 */
+.main-nav{display:flex;flex-wrap:wrap;gap:8px;margin:-5px 0 18px}
+.main-nav a,.back-link,.button-link{display:inline-block;text-decoration:none;border-radius:9px;padding:9px 13px;border:1px solid #cbd6e4;background:#fff;color:#214f75;font-weight:600;font-size:.9rem}
+.main-nav a.active{background:#e6efff;color:#1b5fbc;border-color:#aac6ed}
+.filter-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px 16px}
+.filter-actions{display:flex;align-items:end;gap:10px;grid-column:1/-1;margin:6px 0 0}
+.section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.pagination{display:flex;justify-content:center;gap:7px;flex-wrap:wrap;padding-top:16px}
+.pagination a{padding:8px 11px;border:1px solid #d3ddeb;border-radius:7px;text-decoration:none}
+.pagination a.current{background:#1b5fbc;border-color:#1b5fbc;color:white}
+.chart-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.chart-box{position:relative;height:260px}
+@media (max-width:760px){.filter-grid,.chart-grid{grid-template-columns:1fr}.topbar{flex-wrap:wrap}}
+/* 3단계: 관리자 관리 화면 */
+.admin-inline{margin:4px 0 12px}.admin-inline button{white-space:nowrap}
+.admin-pricing-form{display:grid;grid-template-columns:repeat(2,minmax(100px,1fr));gap:0 8px;min-width:240px}
+.admin-pricing-form label{font-size:.83rem;font-weight:500;margin:4px 0}
+.admin-pricing-form input{padding:7px;font-size:.86rem}.admin-pricing-form button{grid-column:1/-1;margin:8px 0 2px}
+
+/* 5단계: 외부 AI 채팅 화면 */
+textarea{display:block;width:100%;border:1px solid #cbd6e4;border-radius:8px;padding:12px;font:inherit;margin-top:6px;resize:vertical;min-height:120px}
+.hub-response{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;padding:16px;background:#f7faff;border:1px solid #e1eaf6;border-radius:10px;margin-bottom:12px}
+button:disabled{opacity:.65;cursor:wait}

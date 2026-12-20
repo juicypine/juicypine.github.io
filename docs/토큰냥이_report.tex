@@ -1,0 +1,482 @@
+% !TEX program = xelatex
+% =====================================================================
+%  데이터베이스체제 텀프로젝트 최종 보고서 템플릿
+%
+%  1. XeLaTeX로 컴파일합니다. (Overleaf: 프로젝트의 컴파일러를 XeLaTeX로 바꿉니다)
+%  2. 파일 이름의 "팀명"을 팀 이름으로 바꿉니다.  예) 팀명_report.tex -> dbking_report.tex
+%  3. 회색 괄호 안의 안내 문장(\guide{...})은 지우고 내용으로 바꿉니다.
+%  4. 그림 파일은 이 .tex 파일과 같은 docs/ 폴더에 두고, 파일 이름은 영문으로 짓습니다.
+%     그림이 준비되면 \figbox{...} 줄을 지우고, 그 아래 \includegraphics 줄 앞의 %를 지웁니다.
+%  5. 표와 본문에서 밑줄(_), %, &, # 기호는 \_ \% \& \# 처럼 앞에 \를 붙여 씁니다.
+%     (Verbatim 안의 SQL은 그대로 써도 됩니다)
+%  6. 예시 SQL은 형식을 보여 주기 위한 것입니다. 자기 프로젝트의 SQL로 바꿉니다.
+% =====================================================================
+\documentclass[11pt,a4paper]{article}
+
+\usepackage{iftex}
+\ifXeTeX\else
+  \errmessage{Compile this file with XeLaTeX. On Overleaf, set the compiler of the project to XeLaTeX}
+  \csname @@end\endcsname
+\fi
+
+\usepackage[hangul]{kotex}         % 한글 (목차, 그림, 표 이름도 한글로 나옵니다)
+% 한글 글꼴: Noto CJK 글꼴이 있으면 쓰고, 없으면 kotex 기본 글꼴(은글꼴)을 씁니다.
+\IfFontExistsTF{Noto Serif CJK KR}{%
+  \setmainhangulfont{Noto Serif CJK KR}
+  \setsanshangulfont{Noto Sans CJK KR}
+  \setmonohangulfont{Noto Sans CJK KR}
+}{}
+
+\usepackage[margin=25mm]{geometry}
+\usepackage{graphicx}              % 그림
+\usepackage{booktabs}              % 표의 가로줄
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{enumitem}              % 폭을 맞추는 표
+\usepackage{xcolor}
+\usepackage{fvextra}               % SQL 코드 (한글이 섞여도 순서가 바뀌지 않습니다)
+\usepackage[hidelinks]{hyperref}   % 목차와 링크
+
+% SQL 코드 블록 모양: \begin{Verbatim} ... \end{Verbatim}
+\fvset{frame=single, framesep=2mm, fontsize=\small, breaklines=true}
+
+\setcounter{tocdepth}{1}
+\setlength{\emergencystretch}{3em}
+\setlist[itemize]{topsep=2pt,itemsep=2pt}
+\setlist[enumerate]{topsep=2pt,itemsep=2pt}           % 목차에는 장 제목만 보입니다
+
+% 그림 자리 표시
+\newcommand{\figbox}[1]{\fbox{\parbox[c][4.5cm][c]{0.9\linewidth}{\centering\small #1}}}
+% 안내 문장 (다 쓰고 나면 남지 않게 지웁니다)
+\newcommand{\guide}[1]{\textcolor{gray}{(#1)}}
+
+\title{데이터베이스체제 텀프로젝트 최종 보고서\\[6pt]\large 토큰냥이: 생성형 AI 사용량 및 비용 관리 시스템}
+\author{토큰냥이 (1인 개발)}
+\date{2026년 12월 20일}
+
+\begin{document}
+\maketitle
+\begin{center}\small 본 프로젝트의 실제 소스·SQL·실행 화면을 근거로 작성한 데이터베이스 중심 구현 및 검증 보고서\\
+\textbf{증거 구분:} 화면 확인 / 로컬 자동 테스트 PASS / 코드 확인 / 학교 서버 재검증 필요\\
+공개 제출용 문서에는 DB 암호·API 키·개인 연락처를 포함하지 않았다.
+\end{center}
+\tableofcontents
+\clearpage
+\section{개요}
+\subsection{주제와 목적}
+생성형 AI 모델을 여러 개 사용하는 환경에서 누가 어떤 모델을 얼마나 사용했는지와 월별 추정 비용을 한눈에 관리하기 어렵다. 
+토큰냥이(AI Usage Monitor)는 계정별 로그인, 모의 사용량 등록, 실제 Open AI Service Hub 개발용 API 호출, 자동 토큰 수집, 월 예산 및 호출 횟수 제한, 검색·통계, 관리자 요금 정책 변경을 구현한 Flask 웹 애플리케이션이다.
+핵심 목표는 채팅 기능 자체보다 \textbf{사용자·AI 모델·요금 정책·사용 기록의 관계형 설계}와 \textbf{동시 요청에서의 과다 차감 방지 및 오류 복구}를 실제 PostgreSQL 트랜잭션으로 구현하는 것이다.
+
+\subsection{주요 기능}
+\begin{itemize}
+ \item \textbf{계정·권한:} 회원가입과 로그인, 해시 비밀번호 검증, USER/ADMIN 접근 제어.
+ \item \textbf{실제 AI 및 모의 사용량:} Hub qwen3-coder 응답의 입력·출력 토큰을 수집하고 가상 단가로 추정 비용 계산. 외부 API 없이 직접 토큰을 등록하는 모의 모드도 제공.
+ \item \textbf{월별 한도 및 예약:} 누적 비용·호출 수와 처리 중인 예약 비용·횟수를 함께 계산하여 허용 여부 결정.
+ \item \textbf{조회·관리:} 날짜/서비스/모델별 검색, 최신순 페이지네이션, 최근 6개월 통계, 모델·서비스·요금 정책 관리.
+ \item \textbf{검증·복구:} UUID 중복 요청 차단, DB 롤백, 동시성 검증 스크립트 및 미정산 상태 재처리.
+\end{itemize}
+
+\subsection{실행 환경}
+\begin{center}
+\begin{tabularx}{\linewidth}{l X}
+\toprule
+항목 & 환경 및 확인된 범위\\ \midrule
+DBMS & PostgreSQL \textbf{16.14} (학교 Linux 실습 서버, 내부 127.0.0.1:5433)\\
+언어와 버전 & Python 3 계열 (학교 서버의 정확한 마이너 버전은 제출 전 \texttt{python3 -{}-version}으로 확인 필요)\\
+응용 프로그램 & Python Flask 3.x 지원, psycopg 3.x, python-dotenv, OpenAI Python SDK (정확한 설치 버전은 \texttt{pip freeze} 확인)\\
+서버와 화면 & Gunicorn(2 Worker), Jinja2/HTML/CSS, Chart.js, SSH 로컬 포트 포워딩\\
+외부 API & Open AI Service Hub (qwen3-coder, 개발용 API)\\
+데이터베이스 & 사용자 본인 DB의 \textbf{9개 테이블}, PK/FK/UNIQUE/CHECK/INDEX 및 트랜잭션\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{figure}[H]\centering\includegraphics[width=0.95\linewidth]{images/architecture.png}\caption{브라우저--Flask--PostgreSQL--AI Hub의 데이터 흐름}\end{figure}
+
+\section{요구사항과 사용자 시나리오}
+\subsection{요구사항}
+\small
+\begin{longtable}{p{15mm}p{38mm}p{98mm}}
+\toprule ID & 요구사항 & 구현 범위와 제약 \\ \midrule \endfirsthead
+\toprule ID & 요구사항 & 구현 범위와 제약 \\ \midrule \endhead
+REQ-01 & 사용자 인증 & 이메일 UNIQUE, 비밀번호 해시·세션, 계정별 조회 범위\\
+REQ-02 & 모델/요금 조회 & 서비스·모델·현재 가격 JOIN, 활성 모델 확인\\
+REQ-03 & 모의 사용량 기록 & 입력/출력 토큰 검증, Decimal 비용 계산, 기록 삽입\\
+REQ-04 & 월 예산·호출 한도 & 확정 및 예약 사용량을 한도 이하로 유지\\
+REQ-05 & 원자적 처리 & 예산·사용 기록·로그의 동일 트랜잭션, 실패 시 ROLLBACK\\
+REQ-06 & 경쟁 요청 & 잔여 1회에서 동시 요청 2건 중 1건만 허용\\
+REQ-07 & 중복 요청 방지 & 사용자별 request\_id UUID UNIQUE, 재전송 REPLAY\\
+REQ-08 & 복합 검색 & 날짜·서비스·모델 WHERE + JOIN + 10건 페이지네이션\\
+REQ-09 & 집계·통계 & 최근 6개월, 서비스별, 모델별 COUNT/SUM/차트\\
+REQ-10 & 관리자 권한 & /admin 진입 시 DB user\_role 재검증, 권한 없는 접근 거부\\
+REQ-11 & 정책 이력 & 변경 전 valid\_to 갱신 + 현재 요금 신규 INSERT\\
+REQ-12 & 성능 비교 & 60,000행 전용 DB의 EXPLAIN ANALYZE 분석\\
+REQ-13 & 무결성 제약 & PK/FK/UNIQUE/CHECK/NOT NULL, 잘못된 입력 거부\\
+REQ-14 & 접근 보호 & user\_id 조건·psycopg 매개변수 바인딩\\
+REQ-15 & 실제 Hub API & 토큰 수집 후 가상 비용 정산 및 DB 기록\\
+REQ-16 & 예약·복구 & PENDING/RECEIVED/SUCCESS/UNKNOWN 등 상태 보존, 중복 호출 방지\\
+\bottomrule
+\end{longtable}
+\normalsize
+
+\subsection{사용자 시나리오}
+\paragraph{SC-01: 모의 사용량 등록(정상)} 로그인한 사용자가 대시보드에서 모델 및 입력/출력 토큰 수를 등록한다. Flask는 현재 가격을 조회하고 비용을 계산한다. 한도 조건을 포함한 UPDATE가 성공하면 같은 DB 트랜잭션에서 usage\_records와 request\_logs를 INSERT한다. 결과는 대시보드 호출 수/지출에 반영된다.
+\paragraph{SC-06: 실제 AI 질문과 토큰 정산(정상)} 로그인 사용자가 /hub-chat에 질문을 입력한다. DB에서 월별 예산 행을 FOR UPDATE로 잠그고 예약 후 COMMIT한다. 외부 API를 별도로 호출하여 응답의 usage 토큰 정보를 수신한 뒤 DB에 RECEIVED를 기록하고, 이후 예약을 해제하면서 사용량·비용·성공 로그를 원자적으로 정산한다. 질문/답변 본문은 저장하지 않는다.
+\paragraph{SC-02: 남은 호출 1회에 경쟁 요청 2건(예외)} 서로 다른 두 스레드가 같은 사용자의 요청을 동시에 실행한다. 월 예산 행에 대한 행 잠금 또는 조건부 UPDATE 경쟁으로 1건은 SUCCESS, 나머지는 DENIED가 된다. 최종 calls\_used는 1이며 사용 기록이 1건이어야 한다.
+\paragraph{SC-04: 사용량 저장 중 오류(예외)} 사용 횟수 UPDATE 다음에 \texttt{simulate\_failure=True}로 예외를 발생시키면 해당 트랜잭션 전체가 롤백되어 누적 비용·횟수·로그·기록은 변경되지 않는다.
+
+\subsection{UML 다이어그램}
+\begin{figure}[H]\centering\includegraphics[width=0.90\linewidth]{images/usecase.png}\caption{유스케이스: 사용자·관리자·검증 실행자와 기능 관계}\end{figure}
+\begin{figure}[H]\centering\includegraphics[width=0.96\linewidth]{images/sequence.png}\caption{시퀀스 흐름: AI 질문, 호출 예약, 외부 API, 정산·조회}\end{figure}
+
+\section{데이터베이스 설계}
+\subsection{ERD}
+\begin{figure}[H]\centering\includegraphics[height=0.72\textheight,keepaspectratio]{images/erd9.png}\caption{본 프로젝트의 9개 엔터티 관계도 (PK/FK 및 대표 컬럼)}\end{figure}
+\noindent\textbf{관계 구조:} 사용자 1명은 여러 월별 예산과 사용 기록을 가진다(1:N). 서비스 하나에 모델 여러 개(1:N), 모델 하나에 요금 버전 여러 개(1:N)이다. 사용 기록은 해당 사용자·월 예산·모델·요금 버전을 참조한다. Hub 요청에는 요청 ID, 예약/응답 상태와 최종 사용 기록 연결을 보관한다.
+\subsection{테이블별 컬럼·타입·제약조건}
+\noindent 다음 데이터 사전은 저장소 \texttt{sql/schema.sql}의 실제 테이블 정의와 실제 AI 호출 예약·정산 관련 컬럼을 기준으로 정리하였다. PK는 자동 NOT NULL이고, 일반 컬럼도 NOT NULL 여부를 명시한다. 합성 FK/UNIQUE/CHECK는 각 표 뒤에 따로 요약한다.
+\subsubsection{\texttt{app\_users} (계정/역할 관리)}
+\begingroup\footnotesize\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.12}
+\begin{longtable}{p{35mm}p{35mm}p{43mm}p{40mm}}
+\toprule 컬럼 & SQL 자료형 & NULL/제약조건 & 의미 \\ \midrule \endfirsthead
+\toprule 컬럼 & SQL 자료형 & NULL/제약조건 & 의미 \\ \midrule \endhead
+\texttt{user\_id} & \texttt{BIGINT IDENTITY} & PK, NOT NULL & 사용자 식별자 \\
+\texttt{email} & \texttt{VARCHAR(255)} & UNIQUE, NOT NULL & 로그인 이메일 \\
+\texttt{password\_hash} & \texttt{TEXT} & NOT NULL & 암호 해시 \\
+\texttt{user\_role} & \texttt{VARCHAR(10)} & NOT NULL, CHECK & USER/ADMIN 역할 \\
+\texttt{created\_at} & \texttt{TIMESTAMPTZ} & NOT NULL & 생성 시각 \\
+\bottomrule\end{longtable}\endgroup
+\noindent\textit{테이블 수준 제약:} email UNIQUE; user\_role CHECK(USER, ADMIN). 해시 외 원문 비밀번호 없음.\par
+\subsubsection{\texttt{ai\_services} (공급자 카탈로그)}
+\begingroup\footnotesize\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.12}
+\begin{longtable}{p{35mm}p{35mm}p{43mm}p{40mm}}
+\toprule 컬럼 & SQL 자료형 & NULL/제약조건 & 의미 \\ \midrule \endfirsthead
+\toprule 컬럼 & SQL 자료형 & NULL/제약조건 & 의미 \\ \midrule \endhead
+\texttt{service\_id} & \texttt{BIGINT IDENTITY} & PK, NOT NULL & AI 서비스 식별자 \\
+\texttt{service\_name} & \texttt{VARCHAR(100)} & UNIQUE, NOT NULL & 서비스 이름 \\
+\bottomrule\end{longtable}\endgroup
+\noindent\textit{테이블 수준 제약:} service\_name UNIQUE.\par
+\subsubsection{\texttt{ai\_models} (서비스별 모델)}
+\begingroup\footnotesize\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.12}
+\begin{longtable}{p{35mm}p{35mm}p{43mm}p{40mm}}
+\toprule 컬럼 & SQL 자료형 & NULL/제약조건 & 의미 \\ \midrule \endfirsthead
+\toprule 컬럼 & SQL 자료형 & NULL/제약조건 & 의미 \\ \midrule \endhead
+\texttt{model\_id} & \texttt{BIGINT IDENTITY} & PK, NOT NULL & 모델 식별자 \\
+\texttt{service\_id} & \texttt{BIGINT} & FK, NOT NULL & AI 서비스 식별자 \\
+\texttt{model\_name} & \texttt{VARCHAR(100)} & NOT NULL & 모델 이름 \\
+\texttt{is\_active} & \texttt{BOOLEAN} & NOT NULL & 모델 활성 여부 \\
+\bottomrule\end{longtable}\endgroup
+\noindent\textit{테이블 수준 제약:} (service\_id, model\_name) UNIQUE, service\_id FK.\par
+\subsubsection{\texttt{model\_pricing} (모델 가격 이력)}
+\begingroup\footnotesize\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.12}
+\begin{longtable}{p{35mm}p{35mm}p{43mm}p{40mm}}
+\toprule 컬럼 & SQL 자료형 & NULL/제약조건 & 의미 \\ \midrule \endfirsthead
+\toprule 컬럼 & SQL 자료형 & NULL/제약조건 & 의미 \\ \midrule \endhead
+\texttt{pricing\_id} & \texttt{BIGINT IDENTITY} & PK, NOT NULL & 가격 이력 식별자 \\
+\texttt{model\_id} & \texttt{BIGINT} & FK, NOT NULL & 모델 식별자 \\
+\texttt{input\_per\_1m} & \texttt{NUMERIC(18,8)} & NOT NULL, CHECK & 입력 백만 토큰당 단가 \\
+\texttt{output\_per\_1m} & \texttt{NUMERIC(18,8)} & NOT NULL, CHECK & 출력 백만 토큰당 단가 \\
+\texttt{valid\_from} & \texttt{TIMESTAMPTZ} & NOT NULL & 가격 유효 시작 시각 \\
+\texttt{valid\_to} & \texttt{TIMESTAMPTZ} & NULL 허용 & 가격 유효 종료 시각(현재는 NULL) \\
+\bottomrule\end{longtable}\endgroup
+\noindent\textit{테이블 수준 제약:} (model\_id,valid\_from) UNIQUE; valid\_to > valid\_from CHECK; 현재 가격은 model\_id별 valid\_to IS NULL인 부분 UNIQUE 인덱스.\par
+\subsubsection{\texttt{monthly\_budgets} (사용자별 월 한도·예약)}
+\begingroup\footnotesize\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.12}
+\begin{longtable}{p{35mm}p{35mm}p{43mm}p{40mm}}
+\toprule 컬럼 & SQL 자료형 & NULL/제약조건 & 의미 \\ \midrule \endfirsthead
+\toprule 컬럼 & SQL 자료형 & NULL/제약조건 & 의미 \\ \midrule \endhead
+\texttt{budget\_id} & \texttt{BIGINT IDENTITY} & PK, NOT NULL & 월 예산 식별자 \\
+\texttt{user\_id} & \texttt{BIGINT} & FK, NOT NULL & 사용자 식별자 \\
+\texttt{budget\_month} & \texttt{DATE} & NOT NULL, CHECK & 월 첫날(YYYY-MM-01) \\
+\texttt{budget\_limit} & \texttt{NUMERIC(18,6)} & NOT NULL, CHECK & 월 예산 상한 \\
+\texttt{spent\_amount} & \texttt{NUMERIC(18,6)} & NOT NULL, CHECK & 확정 사용 비용 \\
+\texttt{call\_limit} & \texttt{INTEGER} & NOT NULL, CHECK & 월 총 호출 한도 \\
+\texttt{calls\_used} & \texttt{INTEGER} & NOT NULL, CHECK & 확정 호출 횟수 \\
+\texttt{hub\_reserved\_calls} & \texttt{INTEGER} & NOT NULL, CHECK & 진행 중 예약 호출 횟수 \\
+\texttt{hub\_reserved\_cost} & \texttt{NUMERIC(18,6)} & NOT NULL, CHECK & 진행 중 예약 비용 \\
+\bottomrule\end{longtable}\endgroup
+\noindent\textit{테이블 수준 제약:} (user\_id,budget\_month) UNIQUE; (budget\_id,user\_id) UNIQUE; 예산과 예약 금액/횟수의 음수 금지 및 누적+예약 ≤ 한도 CHECK.\par
+\subsubsection{\texttt{usage\_records} (확정 토큰 사용 기록)}
+\begingroup\footnotesize\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.12}
+\begin{longtable}{p{35mm}p{35mm}p{43mm}p{40mm}}
+\toprule 컬럼 & SQL 자료형 & NULL/제약조건 & 의미 \\ \midrule \endfirsthead
+\toprule 컬럼 & SQL 자료형 & NULL/제약조건 & 의미 \\ \midrule \endhead
+\texttt{usage\_id} & \texttt{BIGINT IDENTITY} & PK, NOT NULL & 사용 기록 식별자 \\
+\texttt{user\_id} & \texttt{BIGINT} & FK, NOT NULL & 사용자 식별자 \\
+\texttt{budget\_id} & \texttt{BIGINT} & NOT NULL & 월 예산 식별자 \\
+\texttt{model\_id} & \texttt{BIGINT} & FK, NOT NULL & 모델 식별자 \\
+\texttt{pricing\_id} & \texttt{BIGINT} & NOT NULL & 가격 이력 식별자 \\
+\texttt{request\_id} & \texttt{UUID} & NOT NULL & 요청 고유 UUID \\
+\texttt{input\_tokens} & \texttt{INTEGER} & NOT NULL, CHECK & 입력 토큰 수 \\
+\texttt{output\_tokens} & \texttt{INTEGER} & NOT NULL, CHECK & 출력 토큰 수 \\
+\texttt{cost\_usd} & \texttt{NUMERIC(18,6)} & NOT NULL, CHECK & 확정 가상 비용 \\
+\texttt{used\_at} & \texttt{TIMESTAMPTZ} & NOT NULL & 사용 시각 \\
+\bottomrule\end{longtable}\endgroup
+\noindent\textit{테이블 수준 제약:} (user\_id,request\_id) UNIQUE; user\_id/budget\_id 및 model\_id/pricing\_id는 각각 합성 FK로 일치 보장; 토큰 음수 금지 및 합 > 0.\par
+\subsubsection{\texttt{request\_logs} (모의/확정 요청 성공·거부 로그)}
+\begingroup\footnotesize\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.12}
+\begin{longtable}{p{35mm}p{35mm}p{43mm}p{40mm}}
+\toprule 컬럼 & SQL 자료형 & NULL/제약조건 & 의미 \\ \midrule \endfirsthead
+\toprule 컬럼 & SQL 자료형 & NULL/제약조건 & 의미 \\ \midrule \endhead
+\texttt{log\_id} & \texttt{BIGINT IDENTITY} & PK, NOT NULL & 요청 로그 식별자 \\
+\texttt{user\_id} & \texttt{BIGINT} & FK, NOT NULL & 사용자 식별자 \\
+\texttt{request\_id} & \texttt{UUID} & NOT NULL & 요청 고유 UUID \\
+\texttt{usage\_id} & \texttt{BIGINT} & NULL 허용 & 사용 기록 식별자 \\
+\texttt{request\_status} & \texttt{VARCHAR(10)} & NOT NULL, CHECK & SUCCESS 또는 DENIED \\
+\texttt{reason} & \texttt{VARCHAR(100)} & NULL 허용 & 요청 거절/예외 사유 \\
+\texttt{created\_at} & \texttt{TIMESTAMPTZ} & NOT NULL & 생성 시각 \\
+\bottomrule\end{longtable}\endgroup
+\noindent\textit{테이블 수준 제약:} (user\_id,request\_id) UNIQUE; usage\_id UNIQUE; SUCCESS는 usage\_id 필수, DENIED는 NULL인 CHECK.\par
+\subsubsection{\texttt{budget\_alerts} (80\% 임계값 알림)}
+\begingroup\footnotesize\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.12}
+\begin{longtable}{p{35mm}p{35mm}p{43mm}p{40mm}}
+\toprule 컬럼 & SQL 자료형 & NULL/제약조건 & 의미 \\ \midrule \endfirsthead
+\toprule 컬럼 & SQL 자료형 & NULL/제약조건 & 의미 \\ \midrule \endhead
+\texttt{alert\_id} & \texttt{BIGINT IDENTITY} & PK, NOT NULL & 경고 식별자 \\
+\texttt{budget\_id} & \texttt{BIGINT} & FK, NOT NULL & 월 예산 식별자 \\
+\texttt{alert\_type} & \texttt{VARCHAR(15)} & NOT NULL, CHECK & COST\_80 또는 CALL\_80 \\
+\texttt{created\_at} & \texttt{TIMESTAMPTZ} & NOT NULL & 생성 시각 \\
+\bottomrule\end{longtable}\endgroup
+\noindent\textit{테이블 수준 제약:} (budget\_id,alert\_type) UNIQUE; alert\_type는 COST\_80, CALL\_80로 제한.\par
+\subsubsection{\texttt{hub\_api\_requests} (외부 API 요청 상태와 복구)}
+\begingroup\footnotesize\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.12}
+\begin{longtable}{p{35mm}p{35mm}p{43mm}p{40mm}}
+\toprule 컬럼 & SQL 자료형 & NULL/제약조건 & 의미 \\ \midrule \endfirsthead
+\toprule 컬럼 & SQL 자료형 & NULL/제약조건 & 의미 \\ \midrule \endhead
+\texttt{hub\_request\_id} & \texttt{BIGINT IDENTITY} & PK, NOT NULL & Hub 요청 PK \\
+\texttt{user\_id} & \texttt{BIGINT} & FK, NOT NULL & 사용자 식별자 \\
+\texttt{request\_id} & \texttt{UUID} & NOT NULL & 요청 고유 UUID \\
+\texttt{question\_sha256} & \texttt{CHAR(64)} & NOT NULL & 질문 HMAC-SHA256 값 \\
+\texttt{budget\_id} & \texttt{BIGINT} & NOT NULL & 월 예산 식별자 \\
+\texttt{model\_id} & \texttt{BIGINT} & FK, NOT NULL & 모델 식별자 \\
+\texttt{pricing\_id} & \texttt{BIGINT} & NOT NULL & 가격 이력 식별자 \\
+\texttt{reserved\_cost} & \texttt{NUMERIC(18,6)} & NOT NULL, CHECK & 사전 예약 추정 비용 \\
+\texttt{input\_per\_1m} & \texttt{NUMERIC(18,8)} & NOT NULL, CHECK & 입력 백만 토큰당 단가 \\
+\texttt{output\_per\_1m} & \texttt{NUMERIC(18,8)} & NOT NULL, CHECK & 출력 백만 토큰당 단가 \\
+\texttt{input\_tokens} & \texttt{INTEGER} & CHECK & 입력 토큰 수 \\
+\texttt{output\_tokens} & \texttt{INTEGER} & CHECK & 출력 토큰 수 \\
+\texttt{actual\_cost} & \texttt{NUMERIC(18,6)} & CHECK & 응답에서 계산한 추정 비용 \\
+\texttt{usage\_id} & \texttt{BIGINT} & NULL 허용 & 사용 기록 식별자 \\
+\texttt{status} & \texttt{VARCHAR(20)} & NOT NULL, CHECK & 요청 단계/실패 분류 \\
+\texttt{reason} & \texttt{VARCHAR(255)} & NULL 허용 & 요청 거절/예외 사유 \\
+\texttt{created\_at} & \texttt{TIMESTAMPTZ} & NOT NULL & 생성 시각 \\
+\texttt{updated\_at} & \texttt{TIMESTAMPTZ} & NOT NULL & 상태 갱신 시각 \\
+\bottomrule\end{longtable}\endgroup
+\noindent\textit{테이블 수준 제약:} (user\_id,request\_id) UNIQUE; user/budget 및 model/pricing 합성 FK; SUCCESS는 usage\_id NOT NULL, 다른 상태는 NULL CHECK.\par
+\subsection{3NF 충족 근거와 파생 누적값}
+유일한 사용자 ID는 해당 계정의 이메일·역할을 결정한다. AI 서비스명은 service\_id로, 모델명/서비스 소속은 model\_id로, 입력·출력 토큰당 단가와 유효기간은 pricing\_id로 각각 독립적으로 결정된다. 이 정보들을 하나의 사용 기록 테이블에 반복하면 서비스명·단가 변경 시 갱신 이상이 생긴다. 이에 엔터티를 사용자/서비스/모델/요금/거래로 분리하고 사용 기록은 적용 당시 pricing\_id를 FK로 참조하도록 설계했다. 각 테이블의 비키 속성은 기본키에 종속되며 별도 요금 이력을 통해 전이적 종속을 줄였다.
+단, monthly\_budgets의 calls\_used와 spent\_amount는 이미 확정된 사용 기록에서 집계 가능한 \textbf{파생 누적값}이다. 이는 완전한 무중복 저장이 아니라 매 요청시 한도를 원자적으로 검사하기 위한 의도적 중복 유지이며, transaction 내부 UPDATE/INSERT 묶음과 정기 COUNT/SUM 교차 검증이 필수이다.
+
+\subsection{NULL·무결성·권한의 구분}
+각 PK와 주요 FK는 NOT NULL이고, 가격 이력의 \texttt{valid\_to}는 현재 적용 중인 가격을 뜻할 때만 NULL이다. request\_logs의 usage\_id는 DENIED 시 NULL이고, Hub 상태가 SUCCESS일 때는 usage\_id가 반드시 채워지도록 CHECK로 제한한다. 기능상 검사(음수 토큰 금지)와 DB 제약(CHECK)은 별개 방어층이다. 웹 관리자 권한(user\_role)은 PostgreSQL 서버의 DB 계정 권한과 다른 개념이다.
+
+\section{질의와 인덱스}
+\subsection{기능--함수--질의 대응}
+\small
+\begin{longtable}{p{29mm}p{43mm}p{40mm}p{40mm}}
+\toprule 기능 & Python 함수/모듈 & SQL 유형 & DB 역할 \\ \midrule \endfirsthead
+\toprule 기능 & Python 함수/모듈 & SQL 유형 & DB 역할 \\ \midrule \endhead
+회원가입/로그인 & app.register / app.login & SELECT, INSERT & 이메일 중복 및 해시 인증\\
+예산 초기화 & db.ensure\_monthly\_budget & INSERT ON CONFLICT & 사용자별 월 한도 1행 보장\\
+모의 기록 & usage\_service.record\_usage & UPDATE RETURNING + INSERT & 한도·기록·성공 로그 원자 처리\\
+Hub 예약 & hub\_service.\_reserve\_request & SELECT FOR UPDATE + INSERT & 월 예산 예약 및 PENDING 저장\\
+Hub 정산 & hub\_service.settle\_hub\_request & SELECT FOR UPDATE + UPDATE + INSERT & 중복 정산 방지\\
+기록 검색 & reporting.get\_history & JOIN, WHERE, ORDER BY, LIMIT/OFFSET & 필터와 페이지 검색\\
+통계 & reporting.get\_statistics & JOIN, GROUP BY, SUM, generate\_series & 월별·서비스별 누적 표시\\
+관리자 가격 변경 & admin\_service.change\_pricing & FOR UPDATE + UPDATE + INSERT & 가격 이력 보존\\
+\bottomrule\end{longtable}\normalsize
+
+\subsection{대표 SQL 1: 마지막 한도에 대한 조건부 UPDATE}
+\begin{Verbatim}
+UPDATE monthly_budgets
+SET calls_used = calls_used + 1,
+    spent_amount = spent_amount + %s
+WHERE user_id = %s AND budget_month = %s
+  AND calls_used + hub_reserved_calls < call_limit
+  AND spent_amount + hub_reserved_cost + %s <= budget_limit
+RETURNING budget_id, calls_used, spent_amount;
+\end{Verbatim}
+기존 확정 값뿐 아니라 진행 중 예약까지 고려해야 남은 횟수/예산을 동시 요청이 중복 사용하지 않는다. \texttt{UPDATE ... RETURNING}이 0행이면 한도를 초과해 작업을 거부한다. SQL의 실제 형식은 \texttt{src/usage\_service.py}에 있다.
+
+\subsection{대표 SQL 2: Hub 예약 행 잠금}
+\begin{Verbatim}
+SELECT budget_id, calls_used, call_limit,
+       hub_reserved_calls, spent_amount,
+       hub_reserved_cost, budget_limit
+FROM monthly_budgets
+WHERE user_id = %s AND budget_month = %s
+FOR UPDATE;
+\end{Verbatim}
+동일한 월별 예산 행을 먼저 잠그고 요청 ID 중복 및 남은 한도를 확인한 뒤 예약 PENDING을 저장한다. 잠금은 예약 트랜잭션을 COMMIT하면 해제되고, 외부 AI API 호출은 잠금 밖에서 수행한다.
+
+\subsection{대표 SQL 3: 사용자별 검색·통계}
+\begin{Verbatim}
+SELECT r.usage_id, r.used_at, s.service_name,
+       m.model_name, r.input_tokens, r.output_tokens,
+       r.cost_usd
+FROM usage_records r
+JOIN ai_models m ON m.model_id = r.model_id
+JOIN ai_services s ON s.service_id = m.service_id
+WHERE r.user_id = %s
+ORDER BY r.used_at DESC, r.usage_id DESC
+LIMIT 10 OFFSET %s;
+
+SELECT s.service_name, COUNT(*) AS calls,
+       SUM(r.input_tokens + r.output_tokens) AS tokens,
+       SUM(r.cost_usd) AS total_cost
+FROM usage_records r
+JOIN ai_models m ON m.model_id = r.model_id
+JOIN ai_services s ON s.service_id = m.service_id
+WHERE r.user_id = %s
+GROUP BY s.service_name;
+\end{Verbatim}
+\textit{주:} 대표 질의를 가독성을 위해 단순화했다. 실제 \texttt{reporting.py}는 날짜·모델 필터를 매개변수에 따라 추가하며, 6개월 월별 집계에는 \texttt{generate\_series}와 LEFT JOIN을 사용한다.
+
+\subsection{인덱스 설계와 EXPLAIN 결과}
+\begin{itemize}
+ \item \texttt{ix\_usage\_user\_date(user\_id,used\_at DESC)}: 사용자별 최근 이력 정렬과 검색.
+ \item \texttt{ix\_usage\_model\_date(model\_id,used\_at DESC)}: 모델별 기간 조건.
+ \item \texttt{ix\_logs\_user\_date(user\_id,created\_at DESC)}: 최근 요청 로그.
+ \item \texttt{ux\_pricing\_current}: 모델마다 현재 유효 가격 한 건만 허용하는 부분 UNIQUE 인덱스.
+ \item \texttt{ix\_hub\_requests\_status\_created}: 미정산/오류 상태 순차 조회.
+\end{itemize}
+로컬 PostgreSQL 18.7의 \textbf{별도 성능 DB}에서 usage\_records 약 60,000행에 월간 조건을 적용하여 \texttt{EXPLAIN (ANALYZE, BUFFERS)}를 실행했다. 단일 측정 결과는 다음과 같다.
+\begin{center}\begin{tabular}{lrr}\toprule 지표 & 추가 인덱스 전 & 추가 인덱스 후 \\ \midrule
+실행 시간(ms) & 12.254 & 2.034 \\
+계획 시간(ms) & 1.632 & 1.914 \\
+실제 접근 & Bitmap Heap Scan & Index Scan \\
+정렬 & Sort(top-N heapsort) & Incremental Sort \\
+반환 결과 & 50행 & 50행 \\
+\bottomrule\end{tabular}\end{center}
+전 단계의 Bitmap Heap Scan은 기존 UNIQUE 인덱스를 활용한 경로였고 이후 Index Scan은 \texttt{ix\_usage\_user\_date}를 사용한 결과이다. 1회 측정에서 실행 시간이 약 83.4\% 감소했으나 캐시와 실행 계획의 영향을 배제할 반복 측정이 없으므로 보편적인 속도 향상으로 해석하지 않았다. \textbf{이 측정값은 학교 PostgreSQL 16.14 서버의 성능 수치가 아니다.} 재현용 SQL은 \texttt{sql/performance\_*.sql}에 포함했다.
+
+\subsection{SQL 인젝션 방지}
+Flask 입력값을 SQL 문자열에 직접 덧붙이지 않고 psycopg의 \texttt{\%s} 플레이스홀더와 별도 매개변수 튜플로 바인딩한다. 조회는 로그인한 user\_id 조건을 고정한다. 정렬 기준이나 SQL 식별자는 허용 목록에 의해 구성해야 하며, 임의 입력으로 SQL 구문을 만들지 않는다.
+
+\section{트랜잭션과 동시성}
+\subsection{트랜잭션 범위와 원자성}
+\begin{enumerate}
+ \item \textbf{모의 사용량 등록:} 요청 UUID 중복 검사 → 현재 가격 조회 → 조건부 예산 UPDATE → usage\_records 및 request\_logs INSERT → 조건부 budget\_alerts 생성. 모두 \texttt{with conn.transaction()}의 하나의 DB 트랜잭션으로 처리한다.
+ \item \textbf{Hub 예약(A):} 월 예산 행 SELECT FOR UPDATE → 예약 수/비용 증가 → hub\_api\_requests(PENDING) INSERT → COMMIT.
+ \item \textbf{외부 AI 호출:} PostgreSQL 트랜잭션 밖에서 모델 API를 호출한다. API가 처리한 행위 자체는 DB ROLLBACK 불가.
+ \item \textbf{수신 저장(B):} 응답의 usage와 추정 비용을 RECEIVED로 먼저 COMMIT하여 재정산 근거를 영속화한다.
+ \item \textbf{최종 정산(C):} 예산 행과 요청 행을 잠그고 예약량 감소, 확정 지출/호출 수 증가, 사용 기록 및 로그 생성, Hub 요청 SUCCESS 갱신 후 COMMIT한다.
+\end{enumerate}
+\subsection{격리 수준과 선택 이유}
+PostgreSQL 기본 \texttt{READ COMMITTED}를 사용한다(애플리케이션 코드에서 별도의 격리 수준 변경 없음). 매 명령은 그 시점에 커밋된 값을 보고, 동일 월 예산 행을 수정하는 두 요청은 SELECT FOR UPDATE/UPDATE에서 행 잠금으로 직렬화된다. 전체 DB를 SERIALIZABLE로 설정하지 않고도 해당 월의 사용량/예약 불변식을 보호한다.
+\subsection{갱신 손실 방지와 중복 요청}
+단순한 SELECT 후 Python에서 1을 더해 UPDATE하는 방식은 두 요청이 같은 이전 값을 읽는 갱신 손실을 일으킬 수 있다. 이 프로젝트는 \texttt{SET calls\_used=calls\_used+1}과 행 잠금, 조건식, \texttt{UNIQUE(user\_id,request\_id)}를 결합한다. 허용 건의 UUID가 중복 제출되면 기존 처리 결과를 REPLAY로 돌려준다.
+\subsection{교착 상태 처리 및 한계}
+Hub 처리 시 \textbf{예산 행 → Hub 요청 행}의 고정 잠금 순서로 교착 상태 가능성을 줄인다. 잠금 시간도 API 네트워크 구간을 분리하여 짧게 유지한다. PostgreSQL은 실제 교착 상태 발생 시 하나의 트랜잭션을 오류로 중단해 롤백한다. \textbf{자동 재시도(backoff) 로직을 모든 경로에 완전히 구현한 것은 아니다}; 향후 SQLSTATE 40P01/40001 예외별 제한적 재시도, 재조정 검사, 모니터링을 보완할 계획이다.
+\subsection{실패 시 롤백과 외부 API 경계}
+모의 기록은 예산 UPDATE 직후 \texttt{simulate\_failure=True}로 예외를 던지면 트랜잭션 전체가 롤백된다. 연결이 COMMIT 전에 종료되어도 PostgreSQL은 미확정 변경을 자동 롤백한다. 다만 실제 Hub API가 이미 수행한 외부 호출은 PostgreSQL 롤백에 포함되지 않으므로 UNKNOWN/MISSING\_USAGE/OVER\_BUDGET/RECEIVED 등의 상태를 보관하고, 확실히 수신한 usage만 외부 API 재호출 없이 정산하는 구조를 채택했다.
+
+\section{테스트 결과}
+\subsection{테스트 명세와 결과}
+\noindent 아래 ``O''는 본문에 확인 근거가 있는 경우이고, ``미확인''은 소스에 테스트 코드가 있어도 학교 서버 실제 실행 로그가 아직 제출되지 않은 경우다. \textbf{기대 결과와 실제 결과를 혼동하지 않았다.}
+\begingroup\footnotesize\setlength{\tabcolsep}{3pt}
+\begin{longtable}{p{14mm}p{32mm}p{47mm}p{54mm}p{16mm}}
+\toprule ID & 시험 & 기대 결과 & 확인된 실제 결과 & 상태 \\ \midrule \endfirsthead
+\toprule ID & 시험 & 기대 결과 & 확인된 실제 결과 & 상태 \\ \midrule \endhead
+TEST-03 & 정상 모의 사용량 & 1회 기록, 모델 가격으로 비용 계산 & 화면: Model-D 1000/500토큰, 비용 0.009000 USD & O/화면\\
+TEST-05 & 잔여 1회 동시 요청 & 성공1, 거부1, 호출 수 1 & 기존 로컬 verify\_db.py 출력 PASS & O/로컬\\
+TEST-06 & 중간 오류 롤백 & 횟수·비용·로그·기록 원복 & 기존 로컬 verify\_db.py 출력 PASS & O/로컬\\
+TEST-07 & UUID 중복 처리 & 두 번째 REPLAY, 한 번만 차감 & 기존 로컬 verify\_db.py 출력 PASS & O/로컬\\
+TEST-15 & 인덱스 전후 & 동일 검색 조건 시간/계획 비교 & 로컬 60,000행 단일 실험, 12.254/2.034ms & O/로컬\\
+TEST-19 & 실제 Hub 채팅 & 응답·토큰·SUCCESS·기록 & 화면: 입력10/출력22/합계32, SUCCESS & O/화면\\
+TEST-20 & 잘못된 권한 INSERT & CHECK 위반 및 저장 거부 & 실제 psql에서 제약조건 ERROR와 ROLLBACK & O/시연\\
+TEST-21 & 실행 중단 & COMMIT 전 종료 후 값 복원 & 데모 테이블 연결 종료/재접속 후 0 확인 시연 & O/시연\\
+TEST-22 & Hub 동시 예약(FakeClient) & 예약 허용1/거부1 & 테스트 프로그램 구현 확인; 학교 PASS 로그 미제공 & 미확인\\
+TEST-23 & Hub UNKNOWN 경로 & 불확실 결과 중복 호출 금지 & 예외 처리 코드 존재; 학교 PASS 로그 미제공 & 미확인\\
+\bottomrule\end{longtable}\endgroup
+\noindent 나머지 테스트는 \texttt{docs/토큰냥이\_spec.xlsx}의 Test 시트에서 입력·기대 결과·실제 상태를 확인할 수 있다. 보조 실험 로그가 없는 항목을 임의로 성공 처리하지 않았다.
+
+\subsection{시연 상황별 결과}
+\paragraph{1. 정상 실행과 결과 검증}
+사용자가 Hub에 ``안녕''을 전송한 화면에서 입력 10, 출력 22, 합계 32 토큰과 DB 기록 상태 SUCCESS가 표시되었다. 이때 \texttt{usage\_records} 테이블을 SELECT하여 해당 사용자·요청 ID의 기록과 화면 표시가 일치하는지 확인할 수 있다. 추정 비용은 가상 가격에 기반하며 실제 청구서가 아니다.
+\begin{figure}[H]\centering\includegraphics[width=.76\linewidth]{images/hub_success.png}\caption{실제 AI 채팅의 응답 토큰 수와 SUCCESS 상태(계정 이메일 비식별 처리)}\end{figure}
+\paragraph{2. 동시 트랜잭션}
+\texttt{verify\_db.py}는 남은 호출 1회인 별도 테스트 계정에 2개의 스레드를 동시 시작시킨다. 로컬 선행 검증에서 SUCCESS 1/DENIED 1 및 calls\_used 1의 PASS를 확인했다. \texttt{verify\_hub\_safety.py}는 실제 DB와 모의 Hub 응답을 활용한 예약 경쟁 검증을 구현했지만 학교 서버 재실행 로그는 별도로 확보해야 한다.
+\paragraph{3. 잘못된 입력}
+시연에서 \texttt{app\_users.user\_role}에 \texttt{INVALID}를 INSERT하자 다음 오류가 확인되었다. 제약조건이 사용자에게 잘못된 역할이 저장되는 것을 차단한다.
+\begin{Verbatim}
+BEGIN
+ERROR: new row for relation "app_users" violates
+       check constraint "app_users_user_role_check"
+DETAIL: Failing row contains (..., INVALID, ...)
+ROLLBACK
+\end{Verbatim}
+\paragraph{4. 실행 중 중단과 ROLLBACK}
+검증용 demo\_rollback 행의 값 0을 BEGIN 후 1로 수정하고 COMMIT 전에 psql 연결을 종료한 뒤 재접속했다. 변경 전 값 0이 유지됨을 확인하여 COMMIT하지 않은 변경이 롤백되는 원자성을 확인했다. 이 시연은 실제 AI API 호출 자체의 취소를 의미하지 않는다.
+\begin{figure}[H]\centering\includegraphics[width=.82\linewidth]{images/dashboard.png}\caption{확정된 사용 횟수와 추정 비용이 표시되는 대시보드(계정 비식별 처리)}\end{figure}
+
+\section{결론}
+토큰냥이는 PostgreSQL 16.14에서 사용자 인증, 가격 정책의 이력 보존, 조건부 사용량 갱신, 실연동 AI 토큰 수집과 재정산 가능한 요청 상태를 관계형 DB로 구현했다. 사용량 집계가 여러 화면에서 같은 원본을 조회하도록 했고, 고유 UUID와 행 잠금/조건부 UPDATE/단계별 COMMIT을 결합해 동시성 및 중복 처리 문제를 줄였다.
+\textbf{한계:} 현재는 Open AI Service Hub 중심이며 비용은 가상 단가의 추정치이다. API가 실제 수행되었는지 불명확한 UNKNOWN은 자동 재호출하지 않으므로 운영자 확인이 필요하다. 다중 서버/대규모 부하 테스트와 모든 오류 경로에 대한 제한적 재시도는 미완성이다. 채팅 질문과 답변 원문은 저장하지 않으며 대화 재생 기능은 없다. 실습 서버의 실제 테스트 실행 로그와 반복 EXPLAIN 측정은 최종 증거로 보강할 항목이다.
+
+
+\subsection{향후 개선 방안: 잔여 토큰 기반 다중 AI 모델 추천}
+\paragraph{개선 배경과 목표}
+현재 토큰냥이는 모델별 사용 기록과 추정 비용을 조회할 수 있지만, 사용자가 여러 AI 모델 중 \emph{어떤 모델을 먼저 이용하면 좋은지}는 직접 판단해야 한다. 향후에는 각 모델의 사용 가능 토큰과 월별 예산을 통합하여 \textbf{잔여 토큰이 많은 모델을 우선 추천}하는 기능을 추가하고자 한다. 예컨대 동일한 작업을 처리할 수 있는 모델이 여러 개라면 남은 한도가 넉넉한 모델을 먼저 안내함으로써 특정 모델의 한도 소진을 줄이고 여러 서비스를 효율적으로 활용하도록 돕는다. 이는 단순 모니터링에서 \textbf{사용 의사결정을 지원하는 통합 관리 서비스}로 확장하는 방향이다. 아래 내용은 \textbf{향후 개발 계획이며 현재 구현되거나 검증된 기능은 아니다}.
+
+\paragraph{데이터베이스 확장과 잔여량 계산}
+기존 \texttt{app\_users}, \texttt{ai\_models}, \texttt{usage\_records}, \texttt{monthly\_budgets}, \texttt{hub\_api\_requests}를 재사용하고, 사용자--모델--기간별 한도를 관리하는 \texttt{user\_model\_quotas} 테이블을 추가한다. 이 테이블은 \texttt{user\_id}, \texttt{model\_id}, \texttt{period\_start}, \texttt{period\_end}, \texttt{token\_limit}, \texttt{quota\_source}, \texttt{last\_synced\_at} 등을 저장하며 \texttt{UNIQUE(user\_id,model\_id,period\_start)} 및 한도의 음수 방지 \texttt{CHECK}를 둔다. 기존 확정 사용 기록에서 해당 기간의 \texttt{input\_tokens+output\_tokens}를 \texttt{SUM}하여 소비량을 계산하고, 처리 중 요청의 \emph{예상 토큰 예약분}까지 반영한다.
+\begin{center}
+\fbox{\parbox{0.91\linewidth}{\small\centering
+사용 가능 토큰 $=$ 설정 또는 확인된 기간 한도 $-$ 확정 사용 토큰 $-$ 진행 중 예약 토큰\\
+단, 값이 확인되지 않은 모델은 ``잔여량 미확인''으로 표시하고 순위 계산에서 별도로 처리한다.
+}}
+\end{center}
+외부 AI 제공자가 잔여 토큰·사용 한도를 조회하는 API를 지원하면 주기적으로 동기화하고, 제공하지 않으면 사용자가 직접 기간별 한도를 입력하도록 한다. \textbf{API 응답에 사용된 토큰 수가 있다고 해서 제공자의 실제 잔여 할당량을 알 수 있는 것은 아니다.} 그러므로 화면에는 ``서비스 제공자 확인값''과 ``토큰냥이 내부 설정 한도 기준 추정값''을 명확하게 구분하고 동기화 시각도 표시한다.
+
+\paragraph{추천 기능 구현 순서}
+\begin{enumerate}
+ \item \textbf{모델별 할당량 등록:} 관리 화면에 사용자별 모델/기간/토큰 한도 설정을 추가하고, DB에 입력값과 출처를 기록한다. 기간 만료 시 새 기간의 한도를 적용하고, 사용 기록은 지우지 않는다.
+ \item \textbf{잔여량 집계 API:} \texttt{usage\_records}의 확정 입력·출력 토큰을 사용자/모델/기간으로 \texttt{GROUP BY} 집계하고, 예약 사용량을 함께 반영해 모델별 잔여량을 반환한다. 조회 쿼리에는 항상 로그인 사용자 \texttt{user\_id}를 사용한다.
+ \item \textbf{추천 알고리즘:} 먼저 모델 활성 상태, 사용자가 요청한 작업의 지원 여부, 예상 입력·출력 토큰, 모델의 컨텍스트 길이, 호출 제한, 남은 비용 예산을 검사한다. \emph{사용 가능한} 후보 중 잔여 토큰 수의 내림차순으로 기본 순위를 매기고, 잔여 비율·예상 비용·작업 적합성을 보조 지표로 제공한다. 모델마다 토큰 계산 방식과 품질, 가격이 다르므로 \textbf{잔여 토큰 수만으로 최적 모델이라고 단정하지 않는다}.
+ \item \textbf{대시보드 연결:} ``추천 모델 TOP 3''에 모델명, 잔여 토큰, 잔여 비율, 추정 비용, 한도 기준/동기화 시각 및 추천 근거를 표시한다. 사용자는 추천 모델을 직접 선택하고, 향후 사용자 동의를 전제로 자동 선택 기능을 추가할 수 있다.
+ \item \textbf{동시성 및 정산:} 선택된 모델로 실제 요청을 보내기 전 트랜잭션에서 \texttt{SELECT FOR UPDATE}를 이용해 해당 사용자·모델의 한도 행을 잠근다. 예상 토큰을 예약한 뒤 COMMIT하고 외부 API를 호출한다. 응답 수신 시 실사용 토큰으로 예약분을 정산하며, 실패·타임아웃 시 기존 \texttt{hub\_api\_requests}의 요청 상태와 UUID 중복 방지 정책을 확장해 처리한다.
+\end{enumerate}
+
+\paragraph{추천 화면의 예시와 검증 계획}
+아래 값은 \textbf{구현 방향을 설명하기 위한 가상 예시}이며 실제 AI 제공자의 잔여량이 아니다. 동일 작업을 지원하고 예상 사용량이 모두 허용 범위인 모델을 가정한다.
+\begin{center}\small
+\begin{tabular}{lrrl}\toprule
+모델 & 설정 한도(토큰) & 잔여 토큰 & 기본 추천 순위 \\ \midrule
+모델 B & 50,000 & 24,000 & 1순위 \\
+모델 A & 30,000 & 18,000 & 2순위 \\
+모델 C & 20,000 & 9,000 & 3순위 \\
+\bottomrule
+\end{tabular}
+\end{center}
+검증 시에는 \textbf{① 정상 요청 후 잔여량 및 추천 순위 갱신, ② 한도 초과 후보 제외, ③ 동시 요청에서 예약량 중복 차감 방지, ④ API 오류/연결 중단 시 예약 및 정산 상태 복구, ⑤ 한도 정보 미확인·기간 갱신, ⑥ 다른 사용자 정보 접근 차단}을 테스트한다. 그 결과를 기존 \texttt{spec.xlsx}의 기대 결과/실제 결과/통과 여부 형식으로 추가하고, 장기적으로 요청 성공률 및 비용 절감 효과까지 측정한다. 이를 통해 여러 AI 모델을 단순 조회하는 도구에서 \textbf{실제 사용 가능한 자원과 이용 목적을 고려해 추천하는 실용적인 플랫폼}으로 발전시키는 것이 목표이다.
+
+\appendix
+\section{저장소 및 시연 동영상 링크}
+\begin{itemize}
+ \item GitHub 저장소: \url{https://github.com/juicypine/juicypine.github.io}
+ \item 시연 영상: \url{https://youtube.com/shorts/BzHqJIG7EIY}
+\end{itemize}
+\section{재현 가능한 명령어}
+\noindent 모든 명령은 \textbf{사용자 본인의 빈 PostgreSQL DB}에만 실행한다. SQL 두 파일로 본 프로젝트의 9개 테이블과 초기 값을 구성한다.
+\begin{Verbatim}
+# 프로젝트 최상위 폴더
+psql -h 127.0.0.1 -p 5433 -U <DB_USER> -d <DB_NAME> \
+  -v ON_ERROR_STOP=1 -f sql/schema.sql
+psql -h 127.0.0.1 -p 5433 -U <DB_USER> -d <DB_NAME> \
+  -v ON_ERROR_STOP=1 -f sql/seed.sql
+
+cd src
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+# .env.example을 .env로 복사하고 비밀 키를 로컬에서만 설정
+python setup_hub_model.py
+gunicorn --workers 2 --bind 127.0.0.1:60227 app:app
+\end{Verbatim}
+\noindent \texttt{sql/step6\_hub\_reservations.sql}은 구 버전 DB에서 최종 버전으로 올라오던 \textbf{마이그레이션 기록}이며, 신규 배포용 schema.sql에는 본 프로젝트의 예약·정산 관련 스키마가 이미 포함되어 다시 실행할 필요가 없다.
+\end{document}

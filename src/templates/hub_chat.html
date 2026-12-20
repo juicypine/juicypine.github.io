@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ko"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>실제 AI 채팅 - 토큰냥이</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head><body><main class="wrapper">
+<header class="topbar"><div><h1>실제 AI 채팅 · Open AI Service Hub</h1>
+<p class="muted">{{ session['email'] }} · 사용 모델: <strong>{{ hub_model }}</strong></p></div>
+<a class="back-link" href="{{ url_for('dashboard') }}">대시보드로 돌아가기</a></header>
+<nav class="main-nav" aria-label="사이트 메뉴"><a href="{{ url_for('dashboard') }}">대시보드</a><a href="{{ url_for('history') }}">사용 기록 검색</a><a href="{{ url_for('statistics') }}">통계 그래프</a><a class="active" href="{{ url_for('hub_chat') }}">실제 AI 채팅</a>{% if session.get('user_role') == 'ADMIN' %}<a href="{{ url_for('admin') }}">관리자</a>{% endif %}</nav>
+{% for category, msg in get_flashed_messages(with_categories=true) %}<div class="alert {{ category }}">{{ msg }}</div>{% endfor %}
+<section class="card"><h2>AI에게 질문하기</h2>
+<p class="muted">API로 실제 AI 답변을 생성합니다. 질문과 답변 내용은 DB에 저장하지 않으며, 응답에 포함된 토큰 사용량만 기록합니다. 요청마다 ID를 발급해 새로고침·중복 전송 시 API 이중 호출을 방지합니다.</p>
+<form method="post" action="{{ url_for('hub_chat') }}" id="hub-form">
+<input type="hidden" name="csrf_token" value="{{ session['csrf_token'] }}">
+<input type="hidden" name="request_id" value="{{ next_request_id }}">
+<label for="hub-question">질문<textarea id="hub-question" name="question" rows="5" minlength="1" maxlength="4000" required placeholder="예: TCP와 UDP의 차이를 알려줘.">{{ question }}</textarea></label>
+<button type="submit" id="hub-submit">AI 답변 생성</button>
+<span id="hub-progress" class="muted" aria-live="polite"></span>
+</form></section>
+{% if result %}
+<section class="card"><h2>AI 답변</h2><div class="hub-response">{{ result.answer if result.answer else '(답변 없음 / 이전 요청이어서 재호출하지 않음)' }}</div>
+{% if result.tokens %}
+<p><strong>입력 {{ result.tokens.input }} 토큰 / 출력 {{ result.tokens.output }} 토큰 / 총 {{ result.tokens.total }} 토큰</strong></p>
+{% endif %}
+<p class="muted">DB 기록 상태: <strong>{{ result.status }}</strong>{% if result.cost_usd is not none %} · 추정 비용 ${{ result.cost_usd }}{% endif %}</p>
+<p class="muted">요청 ID: {{ result.request_id }}</p>
+</section>
+{% endif %}
+<p class="muted">비용은 프로젝트에서 설정한 가상 요금으로 산정합니다. 무료 개발키의 실제 청구액과 다를 수 있습니다. 요청 시 선예약하며 완료 후 정산합니다. Hub API의 실제 응답 비용이 예약 추정액보다 크거나 응답이 누락되면 별도 상태에 남아 수동 조치가 필요할 수 있습니다.</p>
+</main>
+<script>document.getElementById('hub-form').addEventListener('submit',function(){
+ const btn=document.getElementById('hub-submit');btn.disabled=true;btn.textContent='응답 생성 중…';
+ document.getElementById('hub-progress').textContent=' 새로고침하거나 중복 제출하지 마세요.';
+});</script></body></html>
